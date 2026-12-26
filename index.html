@@ -147,7 +147,7 @@
     height: 100%;
   }
 
-  /* FULL IMAGE — NEVER CROPPED */
+  /* Full strip on desktop, scrollable detail on portrait phones. */
   #imageArea {
     position: absolute;
     inset: 18% 3% 18%;
@@ -268,18 +268,118 @@
 
   [hidden] { display: none !important; }
 
-  @media (max-width: 650px) {
-    .topbar { padding: 14px; }
-    .brand { font-size: 21px; }
-    .tools { gap: 6px; }
-    button { padding: 9px 11px; font-size: 12px; }
-    #imageArea { inset: 23% 2% 20%; }
-    .controls { gap: 14px; }
+  #settings, #overview, #hint { display: none; }
+
+  @media (max-width: 900px), (max-height: 500px) {
+    #screen {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      overflow-y: auto;
+      touch-action: auto;
+      padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+    }
+    #background { position: fixed; }
+    .topbar {
+      position: relative;
+      order: -1;
+      width: 100%;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0 6px;
+      padding: 8px 14px 0;
+      background: linear-gradient(#071329b8, #07132955);
+    }
+    .brand { font-size: clamp(19px, 6vw, 28px); }
+    .main-menu { order: 2; width: 100%; gap: 22px; }
+    .main-menu a { display: grid; align-items: center; min-height: 44px; }
+    .main-menu [aria-current] { border-bottom: 2px solid; }
+    button { min-height: 44px; font-size: 14px; padding: 8px; background: #101c33de; }
+    #settings { display: block; padding-inline: 12px; }
+    .tools {
+      display: none;
+      position: absolute;
+      top: 58px;
+      right: 12px;
+      padding: 10px;
+      border-radius: 18px;
+      background: #10182f;
+      box-shadow: 0 8px 30px #0006;
+      width: min(300px, 94vw);
+      grid-template-columns: 1fr 1fr;
+    }
+    .topbar:has(#settings[aria-expanded="true"]) .tools { display: grid; }
+    #imageArea {
+      position: relative;
+      inset: auto;
+      flex: none;
+      width: min(100%, 1000px);
+      margin: auto 0;
+      pointer-events: auto;
+    }
+    #image { width: 100%; height: auto; filter: none; }
+    .controls {
+      position: relative;
+      flex: none;
+      width: min(100%, 510px);
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      gap: 10px;
+      padding: 12px 14px 16px;
+      background: none;
+    }
+    #counter { min-width: 64px; font-weight: bold; letter-spacing: 1px; }
+    #next:enabled { background: #ffda88; color: #15203a; font-weight: bold; }
   }
 
-  @media (max-width: 400px) {
-    .topbar { flex-wrap: wrap; }
-    .tools { width: 100%; }
+  @media (max-width: 900px) and (orientation: portrait) {
+    #imageArea {
+      width: min(94vw, max(220px, calc(70dvh - 126px)));
+      margin: auto 0 0;
+      min-height: 0;
+      display: block;
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      scrollbar-width: none;
+      border-radius: 10px;
+      box-shadow: 0 6px 24px #0004;
+    }
+    #image { width: 300%; }
+    #hint {
+      display: block;
+      z-index: 2;
+      margin: 10px 0;
+      font-size: 14px;
+      text-shadow: 0 1px 4px #000;
+    }
+    #overview {
+      display: block;
+      position: relative;
+      flex: none;
+      width: min(86vw, max(180px, calc(66dvh - 150px)));
+      border: none;
+      padding: 0;
+      overflow: hidden;
+      border-radius: 6px;
+    }
+    #overview img { display: block; width: 100%; }
+    #window {
+      position: absolute;
+      inset: 0 auto 0 0;
+      width: 33.333%;
+      border: 3px solid #ffd477;
+      box-shadow: 0 0 0 100vw #07132988;
+    }
+    .controls { margin-bottom: auto; }
+  }
+
+  @media (orientation: landscape) and (max-height: 500px) {
+    .topbar { flex-wrap: nowrap; padding: 3px 12px; }
+    .brand { font-size: 19px; }
+    .main-menu { order: 0; width: auto; gap: 10px; }
+    .main-menu a { font-size: 14px; }
+    #image { max-height: max(150px, calc(100dvh - 110px)); }
+    .controls { padding-block: 6px; }
   }
 </style>
 </head>
@@ -307,6 +407,12 @@
     <img id="image" alt="Goodie illustrated story" hidden>
   </div>
 
+  <div id="hint" hidden>Swipe to read · Tap the strip to jump</div>
+  <button id="overview" hidden type="button" aria-label="Jump within story" aria-controls="imageArea">
+    <img id="thumbnail" alt="">
+    <span id="window"></span>
+  </button>
+
   <header class="topbar">
     <div class="brand">givegoodnews<span>.com</span></div>
 
@@ -315,7 +421,8 @@
       <a href="about.html">About me</a>
     </nav>
 
-    <div class="tools">
+    <button type="button" id="settings" aria-expanded="false" aria-controls="tools">Effects ▾</button>
+    <div class="tools" id="tools">
       <button id="music" type="button" aria-pressed="false">
         ♪ Play rain
       </button>
@@ -483,7 +590,38 @@ rainAudio.addEventListener("error", () => {
 });
 
 /* GALLERY */
-const images = [];
+const area = $("imageArea");
+const settings = $("settings");
+settings.onclick = () => {
+  settings.setAttribute("aria-expanded", settings.getAttribute("aria-expanded") !== "true");
+};
+document.addEventListener("click", event => {
+  if (!event.target.closest("#settings, #tools")) settings.setAttribute("aria-expanded", "false");
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && settings.getAttribute("aria-expanded") === "true") {
+    settings.setAttribute("aria-expanded", "false");
+    settings.focus();
+  }
+});
+
+function markPosition() {
+  if (!area.clientWidth) return;
+  $("window").style.left = (100 * area.scrollLeft / area.scrollWidth) + "%";
+}
+area.addEventListener("scroll", markPosition, { passive: true });
+new ResizeObserver(markPosition).observe(area);
+$("overview").onclick = event => {
+  const box = $("overview").getBoundingClientRect();
+  const left = event.detail
+    ? (event.clientX - box.left) / box.width * area.scrollWidth - area.clientWidth / 2
+    : area.scrollLeft >= area.scrollWidth - area.clientWidth - 1 ? 0 : area.scrollLeft + area.clientWidth;
+  area.scrollTo({left, behavior: reduceMotion.matches ? "instant" : "smooth"});
+};
+
+// The published collection is sequential. Probe only for additions.
+const storyPath = number => `img/image${number}.png`;
+const images = Array.from({length: 71}, (_, i) => storyPath(i + 1));
 let searching = true;
 let touchStart = null;
 let galleryTouched = false;
@@ -502,7 +640,10 @@ function showImage() {
 
   image.hidden = false;
   image.alt = `Goodie story ${current + 1}`;
+  area.scrollLeft = 0;
   image.src = images[current];
+  $("thumbnail").src = image.src;
+  $("overview").hidden = $("hint").hidden = false;
   $("message").hidden = true;
   updateControls();
 }
@@ -525,42 +666,28 @@ function move(direction) {
   }
 }
 
-function imageExists(src) {
-  return new Promise(resolve => {
-    const probe = new Image();
-    probe.onload = () => resolve(true);
-    probe.onerror = () => resolve(false);
-    probe.src = src;
-  });
-}
-
 async function discoverImages() {
   const requested = current;
-  current = 0;
-
-  for (let number = 1; ; number++) {
-    const src = `img/image${number}.png`;
-    if (!await imageExists(src)) break;
-
-    images.push(src);
-
-    if (images.length === 1) showImage();
-    else updateControls();
-  }
-
-  searching = false;
-
-  if (images.length) {
-    if (!galleryTouched) {
-      current = Math.min(requested, images.length - 1);
+  current = Math.min(current, images.length - 1);
+  showImage();
+  try {
+    while (true) {
+      const src = storyPath(images.length + 1);
+      const result = await fetch(src, {method: "HEAD"});
+      if (!result.ok || !result.headers.get("content-type")?.startsWith("image/")) break;
+      images.push(src);
+      if (!galleryTouched && requested === images.length - 1) {
+        current = requested;
+        showImage();
+      }
+      updateControls();
     }
-    showImage();
-  } else {
-    $("message").textContent =
-      "Put image1.png, image2.png, etc. in an img folder beside index.html.";
+  } catch {
+    // Keep the known collection usable offline.
+  } finally {
+    searching = false;
+    updateControls();
   }
-
-  updateControls();
 }
 
 $("previous").onclick = () => move(-1);
@@ -568,6 +695,7 @@ $("next").onclick = () => move(1);
 
 image.onerror = () => {
   image.hidden = true;
+  $("overview").hidden = $("hint").hidden = true;
   $("message").textContent =
     `Could not load ${images[current]}. Check the filename.`;
   $("message").hidden = false;
@@ -617,7 +745,8 @@ document.addEventListener("keydown", event => {
 screenElement.addEventListener("touchstart", event => {
   if (
     event.touches.length !== 1 ||
-    event.target.closest("button")
+    event.target.closest("button, a") ||
+    (area.contains(event.target) && area.scrollWidth > area.clientWidth)
   ) {
     touchStart = null;
     return;
@@ -916,3 +1045,4 @@ updateMusicButton();
 </script>
 </body>
 </html>
+
